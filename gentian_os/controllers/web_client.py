@@ -111,8 +111,16 @@ class GentianHome(Home):
             except Exception:
                 pass
 
-        # Auto-redirect embedded login requests to Keycloak for Zero-Click SSO
-        if gentian_embed and not request.session.uid and not kw.get("oauth_error"):
+        # Send the browser to Keycloak instead of showing the sign-in form when
+        # the request is embedded, or when the web client sent it here for want
+        # of a session (it names a redirect): a bookmark, a deep link or the
+        # installed app. A person still signed in at Keycloak comes back signed
+        # in. /web/login opened directly keeps the form for a local password
+        # sign-in, a POST of that form is never redirected, and after a failed
+        # sign-in (oauth_error) the page shows the error instead of looping.
+        wants_idp = gentian_embed or bool(redirect_param)
+        if (wants_idp and request.httprequest.method == "GET"
+                and not request.session.uid and not kw.get("oauth_error")):
             oauth_login = GentianOAuthLogin()
             providers = oauth_login.list_providers()
             keycloak_provider = next((p for p in providers if p.get("name") == "Keycloak"), None)
@@ -129,7 +137,8 @@ class GentianHome(Home):
                         auth_link = urlunparse(parsed_auth._replace(query=urlencode(qsl)))
                     except Exception:
                         pass
-                _logger.info("Auto-redirecting portal-embedded Odoo login to Keycloak: %s", auth_link)
+                # The link's state names the target; no need to log it all.
+                _logger.info("Sign-in without a session: sending the browser to Keycloak")
                 return _rewrite_response(request.redirect(auth_link, local=False))
 
         return _rewrite_response(super().web_login(redirect=redirect, **kw))
